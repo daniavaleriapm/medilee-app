@@ -1,6 +1,9 @@
 package com.ejemplo.medilee
 
+import android.content.Context
 import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -55,12 +58,19 @@ val FondoClaro = Color(0xFFDDF0E7)
 val BordeAmarillo = Color(0xFFE6E0A0)
 val TextoVerde = Color(0xFF5E8A74)
 
-enum class Pantalla { Inicio, Historial, Ajustes, Camara, Analizando, Resultado }
+enum class Pantalla { Guia, Inicio, Historial, Ajustes, Camara, Analizando, Resultado }
 
 // ---------- App principal ----------
 @Composable
 fun MediLeeApp() {
-    var pantalla by remember { mutableStateOf(Pantalla.Inicio) }
+    val context = LocalContext.current
+    val prefs = remember { context.getSharedPreferences("medilee", Context.MODE_PRIVATE) }
+
+    // La guía se muestra solo la primera vez
+    var pantalla by remember {
+        mutableStateOf(if (prefs.getBoolean("guia_vista", false)) Pantalla.Inicio else Pantalla.Guia)
+    }
+    var pasoGuia by remember { mutableIntStateOf(0) }
     var rutaFoto by rememberSaveable { mutableStateOf<String?>(null) }
     var medicamentoDetectado by remember { mutableStateOf<Medicamento?>(null) }
 
@@ -69,7 +79,6 @@ fun MediLeeApp() {
     var multiplicadorTexto by remember { mutableIntStateOf(0) } // -2: Pequeño, 0: Normal, 3: Grande
     var idiomaEspanol by remember { mutableStateOf(true) }
 
-    val context = LocalContext.current
     val ttsManager = remember { TTSManager(context) }
     val scope = rememberCoroutineScope()
 
@@ -89,6 +98,25 @@ fun MediLeeApp() {
         Pantalla.Camara -> if (idiomaEspanol) "Seleccionaste tomar imagen" else "You selected take picture"
         else -> ""
     }
+
+    fun terminarGuia() {
+        prefs.edit().putBoolean("guia_vista", true).apply()
+        ttsManager.stop()
+        pasoGuia = 0
+        pantalla = Pantalla.Inicio
+    }
+
+    val pasosGuia = if (idiomaEspanol) listOf(
+        "Bienvenida a MediLee. Esta guía te enseña a usar la aplicación. Toca Siguiente para continuar.",
+        "Para escanear un medicamento, toca la tarjeta grande de la cámara en la pantalla de inicio y toma una foto de la caja.",
+        "La aplicación leerá en voz alta el nombre, la dosis y para qué sirve. Toca Repetir para escucharlo otra vez, o Guardar para añadirlo al historial.",
+        "En el historial puedes tocar un medicamento para escucharlo de nuevo. En ajustes cambias la velocidad de la voz, el tamaño de letra y el idioma."
+    ) else listOf(
+        "Welcome to MediLee. This guide shows you how to use the app. Tap Next to continue.",
+        "To scan a medication, tap the large camera card on the home screen and take a photo of the box.",
+        "The app will read the name, dose and use out loud. Tap Repeat to hear it again, or Save to add it to your history.",
+        "In the history you can tap a medication to hear it again. In settings you change the voice speed, text size and language."
+    )
 
     // Actualizar configuración en TTSManager
     LaunchedEffect(velocidadLectura, idiomaEspanol) {
@@ -141,6 +169,20 @@ fun MediLeeApp() {
                 Spacer(Modifier.height(8.dp))
 
                 when (pantalla) {
+                    Pantalla.Guia -> {
+                        LaunchedEffect(pasoGuia) { ttsManager.speak(pasosGuia[pasoGuia]) }
+                        PantallaGuia(
+                            texto = pasosGuia[pasoGuia],
+                            paso = pasoGuia + 1,
+                            total = pasosGuia.size,
+                            esEspanol = idiomaEspanol,
+                            deltaTamaño = multiplicadorTexto,
+                            onSiguiente = {
+                                if (pasoGuia < pasosGuia.lastIndex) pasoGuia++ else terminarGuia()
+                            },
+                            onOmitir = { terminarGuia() }
+                        )
+                    }
                     Pantalla.Inicio -> PantallaInicio(
                         historial = historialList,
                         deltaTamaño = multiplicadorTexto,
@@ -177,6 +219,10 @@ fun MediLeeApp() {
                         onProbarVoz = {
                             val demo = if (idiomaEspanol) "Prueba de velocidad de lectura" else "Speech rate test"
                             ttsManager.speak(demo)
+                        },
+                        onVerGuia = {
+                            pasoGuia = 0
+                            pantalla = Pantalla.Guia
                         }
                     )
                     Pantalla.Camara -> CamaraScreen(
@@ -417,11 +463,12 @@ fun PantallaAjustes(
     onTamañoChange: (Int) -> Unit,
     esEspanol: Boolean,
     onIdiomaChange: (Boolean) -> Unit,
-    onProbarVoz: () -> Unit
+    onProbarVoz: () -> Unit,
+    onVerGuia: () -> Unit
 ) {
     Column(
         verticalArrangement = Arrangement.spacedBy(16.dp),
-        modifier = Modifier.fillMaxSize()
+        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())
     ) {
         // 1. Velocidad de texto
         TarjetaVerde(Modifier.fillMaxWidth()) {
@@ -515,6 +562,19 @@ fun PantallaAjustes(
                 TextoSerif("🔊 Probar voz actual", size = 16 + multiplicadorTexto, peso = FontWeight.Bold)
             }
         }
+
+        // Ver la guía de uso otra vez
+        TarjetaVerde(
+            modifier = Modifier.fillMaxWidth(),
+            onClick = onVerGuia
+        ) {
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                TextoSerif(
+                    if (esEspanol) "Ver guía de uso" else "View usage guide",
+                    size = 16 + multiplicadorTexto, peso = FontWeight.Bold
+                )
+            }
+        }
     }
 }
 
@@ -562,5 +622,48 @@ fun PantallaResultado(
                 }
             }
         }
+    }
+}
+
+@Composable
+fun PantallaGuia(
+    texto: String,
+    paso: Int,
+    total: Int,
+    esEspanol: Boolean,
+    deltaTamaño: Int,
+    onSiguiente: () -> Unit,
+    onOmitir: () -> Unit
+) {
+    Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
+        TarjetaAmarilla(Modifier.fillMaxWidth()) {
+            TextoSerif(
+                if (esEspanol) "Guía de uso $paso de $total" else "Usage guide $paso of $total",
+                TextoVerde, 14 + deltaTamaño, FontWeight.Bold
+            )
+            Spacer(Modifier.height(8.dp))
+            TextoSerif(texto, TextoVerde, 18 + deltaTamaño)
+        }
+
+        Spacer(Modifier.weight(1f))
+
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            TarjetaVerde(Modifier.weight(1f), onClick = onOmitir) {
+                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    TextoSerif(if (esEspanol) "Omitir" else "Skip", size = 16 + deltaTamaño)
+                }
+            }
+            TarjetaVerde(Modifier.weight(1f), onClick = onSiguiente) {
+                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    val etiqueta = if (paso < total) {
+                        if (esEspanol) "Siguiente" else "Next"
+                    } else {
+                        if (esEspanol) "Terminar" else "Finish"
+                    }
+                    TextoSerif(etiqueta, size = 16 + deltaTamaño)
+                }
+            }
+        }
+        Spacer(Modifier.height(8.dp))
     }
 }
