@@ -8,8 +8,8 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface MedicamentoDao {
-    @Query("SELECT * FROM medicamentos_guardados ORDER BY id DESC")
-    fun obtenerHistorial(): Flow<List<MedicamentoEntity>>
+    @Query("SELECT * FROM medicamentos_guardados WHERE userId = :userId ORDER BY id DESC")
+    fun obtenerHistorial(userId: String): Flow<List<MedicamentoEntity>>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertarMedicamento(medicamento: MedicamentoEntity)

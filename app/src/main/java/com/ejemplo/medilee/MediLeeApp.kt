@@ -44,6 +44,12 @@ import com.ejemplo.medilee.domain.model.Medicamento
 import com.ejemplo.medilee.domain.usecase.DescripcionMedicamento
 import com.ejemplo.medilee.presentation.analisis.AnalisisScreen
 import com.ejemplo.medilee.presentation.camara.CamaraScreen
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.ejemplo.medilee.presentation.auth.AuthExito
+import com.ejemplo.medilee.presentation.auth.AuthViewModel
+import com.ejemplo.medilee.presentation.auth.PantallaAcceso
+import com.ejemplo.medilee.presentation.auth.mensajeAuth
 import com.ejemplo.medilee.util.TTSManager
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
@@ -66,10 +72,15 @@ fun MediLeeApp() {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("medilee", Context.MODE_PRIVATE) }
 
-    // La guía se muestra solo la primera vez
-    var pantalla by remember {
-        mutableStateOf(if (prefs.getBoolean("guia_vista", false)) Pantalla.Inicio else Pantalla.Guia)
-    }
+    // Sesión de usuario (Firebase Authentication)
+    val authVm: AuthViewModel = viewModel(
+        factory = AuthViewModel.fabrica(
+            (context.applicationContext as MediLeeApplication).contenedor.authRepository
+        )
+    )
+    val estadoAuth by authVm.uiState.collectAsStateWithLifecycle()
+
+    var pantalla by remember { mutableStateOf(Pantalla.Inicio) }
     var pasoGuia by remember { mutableIntStateOf(0) }
     var rutaFoto by rememberSaveable { mutableStateOf<String?>(null) }
     var medicamentoDetectado by remember { mutableStateOf<Medicamento?>(null) }
@@ -118,6 +129,35 @@ fun MediLeeApp() {
         "In the history you can tap a medication to hear it again. In settings you change the voice speed, text size and language."
     )
 
+    // Al iniciar o cerrar sesión: la guía la primera vez, o el inicio
+    LaunchedEffect(estadoAuth.uid) {
+        pantalla = if (estadoAuth.uid != null && !prefs.getBoolean("guia_vista", false)) {
+            Pantalla.Guia
+        } else {
+            Pantalla.Inicio
+        }
+    }
+
+    // Errores de cuenta: se leen en voz alta
+    LaunchedEffect(estadoAuth.errorId) {
+        estadoAuth.error?.let { ttsManager.speak(mensajeAuth(it, idiomaEspanol)) }
+    }
+
+    // Mensajes de éxito de cuenta
+    LaunchedEffect(estadoAuth.exito) {
+        estadoAuth.exito?.let { exito ->
+            avisar(
+                when (exito) {
+                    AuthExito.CUENTA_CREADA ->
+                        if (idiomaEspanol) "Cuenta creada con éxito" else "Account created successfully"
+                    AuthExito.SESION_INICIADA ->
+                        if (idiomaEspanol) "Sesión iniciada" else "Signed in"
+                }
+            )
+            authVm.exitoMostrado()
+        }
+    }
+
     // Actualizar configuración en TTSManager
     LaunchedEffect(velocidadLectura, idiomaEspanol) {
         ttsManager.setSpeechRate(velocidadLectura)
@@ -127,7 +167,9 @@ fun MediLeeApp() {
 
     val database = remember { AppDatabase.getDatabase(context) }
     val medicamentoDao = database.medicamentoDao()
-    val historialList by medicamentoDao.obtenerHistorial().collectAsState(initial = emptyList())
+    val uid = estadoAuth.uid
+    val historialList by remember(uid) { medicamentoDao.obtenerHistorial(uid ?: "") }
+        .collectAsState(initial = emptyList())
 
     DisposableEffect(Unit) {
         onDispose {
@@ -139,14 +181,16 @@ fun MediLeeApp() {
         containerColor = VerdeMenta,
         snackbarHost = { SnackbarHost(snackbarHostState) },
         bottomBar = {
-            BarraInferior(
-                actual = pantalla,
-                onIr = { nuevaPantalla ->
-                    ttsManager.stop()
-                    ttsManager.speak(frase(nuevaPantalla))
-                    pantalla = nuevaPantalla
-                }
-            )
+            if (estadoAuth.uid != null) {
+                BarraInferior(
+                    actual = pantalla,
+                    onIr = { nuevaPantalla ->
+                        ttsManager.stop()
+                        ttsManager.speak(frase(nuevaPantalla))
+                        pantalla = nuevaPantalla
+                    }
+                )
+            }
         }
     ) { padding ->
         Box(
@@ -167,6 +211,19 @@ fun MediLeeApp() {
                     fontFamily = FontFamily.Serif
                 )
                 Spacer(Modifier.height(8.dp))
+
+                // Sin sesión: solo se muestra el acceso (iniciar sesión o crear cuenta)
+                if (estadoAuth.uid == null) {
+                    PantallaAcceso(
+                        estado = estadoAuth,
+                        esEspanol = idiomaEspanol,
+                        deltaTamaño = multiplicadorTexto,
+                        onIniciar = { c, p -> authVm.iniciarSesion(c, p) },
+                        onRegistrar = { c, p, q -> authVm.registrar(c, p, q) },
+                        onHablar = { ttsManager.speak(it) }
+                    )
+                    return@Column
+                }
 
                 when (pantalla) {
                     Pantalla.Guia -> {
@@ -223,7 +280,9 @@ fun MediLeeApp() {
                         onVerGuia = {
                             pasoGuia = 0
                             pantalla = Pantalla.Guia
-                        }
+                        },
+                        correo = estadoAuth.correo,
+                        onCerrarSesion = { authVm.cerrarSesion() }
                     )
                     Pantalla.Camara -> CamaraScreen(
                         onFotoCapturada = { ruta ->
@@ -276,7 +335,8 @@ fun MediLeeApp() {
                                                     nombre = nombreMed,
                                                     dosis = dosisMed,
                                                     descripcion = descMed,
-                                                    fecha = fechaActual
+                                                    fecha = fechaActual,
+                                                    userId = uid ?: ""
                                                 )
                                             )
                                             avisar(
@@ -464,7 +524,9 @@ fun PantallaAjustes(
     esEspanol: Boolean,
     onIdiomaChange: (Boolean) -> Unit,
     onProbarVoz: () -> Unit,
-    onVerGuia: () -> Unit
+    onVerGuia: () -> Unit,
+    correo: String?,
+    onCerrarSesion: () -> Unit
 ) {
     Column(
         verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -571,6 +633,25 @@ fun PantallaAjustes(
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                 TextoSerif(
                     if (esEspanol) "Ver guía de uso" else "View usage guide",
+                    size = 16 + multiplicadorTexto, peso = FontWeight.Bold
+                )
+            }
+        }
+
+        // Cuenta
+        TarjetaAmarilla(Modifier.fillMaxWidth()) {
+            TextoSerif(
+                (if (esEspanol) "Cuenta: " else "Account: ") + (correo ?: ""),
+                TextoVerde, 14 + multiplicadorTexto, FontWeight.Bold
+            )
+        }
+        TarjetaVerde(
+            modifier = Modifier.fillMaxWidth(),
+            onClick = onCerrarSesion
+        ) {
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                TextoSerif(
+                    if (esEspanol) "Cerrar sesión" else "Sign out",
                     size = 16 + multiplicadorTexto, peso = FontWeight.Bold
                 )
             }

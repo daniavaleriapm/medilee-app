@@ -1,8 +1,10 @@
 package com.ejemplo.medilee.di
 
 import android.content.Context
+import com.ejemplo.medilee.data.auth.AuthRepositoryImpl
 import com.ejemplo.medilee.data.remote.api.CimaApi
 import com.ejemplo.medilee.data.repository.MedicamentoRepositoryImpl
+import com.ejemplo.medilee.domain.repository.AuthRepository
 import com.ejemplo.medilee.domain.repository.MedicamentoRepository
 import com.ejemplo.medilee.domain.usecase.DetectorMedicamento
 import com.ejemplo.medilee.integration.ocr.ReconocedorTexto
@@ -35,4 +37,7 @@ class AppContainer(context: Context) {
         reconocedor = ReconocedorTexto(context.applicationContext),
         detector = DetectorMedicamento()
     )
+
+    // Cuentas de usuario (Firebase Authentication)
+    val authRepository: AuthRepository = AuthRepositoryImpl()
 }
