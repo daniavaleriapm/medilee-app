@@ -1,23 +1,28 @@
 package com.ejemplo.medilee.presentation.analisis
 
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.StartOffset
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.MoreHoriz
-import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -78,7 +83,7 @@ fun AnalisisScreen(
                     .background(VerdeOscuro, CircleShape),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(Icons.Filled.MoreHoriz, null, tint = Color.White, modifier = Modifier.size(56.dp))
+                PuntosCargando()
             }
             Spacer(Modifier.height(32.dp))
             TarjetaAmarilla(Modifier.fillMaxWidth()) {
@@ -115,4 +120,30 @@ private fun mensajeDeError(tipo: TipoError): String = when (tipo) {
     TipoError.SIN_CONEXION -> "Sin conexión a internet. Revisa tu conexión e intenta de nuevo."
     TipoError.NO_ENCONTRADO -> "No encontré este medicamento. Intenta con otra foto del nombre."
     TipoError.DESCONOCIDO -> "Ocurrió un problema al analizar. Intenta de nuevo."
+}
+
+// Tres puntos que laten uno tras otro mientras se analiza
+@Composable
+private fun PuntosCargando() {
+    val transicion = rememberInfiniteTransition(label = "puntos")
+    Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        repeat(3) { i ->
+            val escala by transicion.animateFloat(
+                initialValue = 0.5f,
+                targetValue = 1f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(500),
+                    repeatMode = RepeatMode.Reverse,
+                    initialStartOffset = StartOffset(i * 160)
+                ),
+                label = "punto$i"
+            )
+            Box(
+                Modifier
+                    .size(24.dp)
+                    .scale(escala)
+                    .background(Color.White, CircleShape)
+            )
+        }
+    }
 }
