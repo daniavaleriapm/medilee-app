@@ -9,5 +9,7 @@ data class MedicamentoEntity(
     val nombre: String,
     val dosis: String,
     val descripcion: String,
-    val fecha: String
+    val fecha: String,
+    // Dueño del registro: cada cuenta ve solo su historial
+    val userId: String
 )
