@@ -13,3 +13,7 @@
 .externalNativeBuild
 .cxx
 local.properties
+app/key-medilee
+*.jks
+*.keystore
+app/release/
