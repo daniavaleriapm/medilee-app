@@ -55,6 +55,9 @@ import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import androidx.compose.ui.draw.paint
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 
 // ---------- Colores ----------
 val VerdeOscuro = Color(0xFF6E9B84)
@@ -178,7 +181,8 @@ fun MediLeeApp() {
     }
 
     Scaffold(
-        containerColor = VerdeMenta,
+        modifier = Modifier.paint(painterResource(R.drawable.fondo_nubes), contentScale = ContentScale.Crop),
+        containerColor = Color.Transparent,
         snackbarHost = { SnackbarHost(snackbarHostState) },
         bottomBar = {
             if (estadoAuth.uid != null) {
@@ -424,7 +428,6 @@ fun BarraInferior(actual: Pantalla, onIr: (Pantalla) -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .background(VerdeMenta)
             .navigationBarsPadding()
             .padding(vertical = 10.dp),
         horizontalArrangement = Arrangement.SpaceEvenly
@@ -455,7 +458,6 @@ fun ItemBarra(icono: ImageVector, seleccionado: Boolean, onClick: () -> Unit) {
 }
 
 // ---------- Pantallas ----------
-@Composable
 @Composable
 fun PantallaInicio(
     historial: List<MedicamentoEntity>,
@@ -559,7 +561,30 @@ fun PantallaInicio(
         }
     }
 }
-
+@Composable
+fun PantallaHistorial(
+    historial: List<MedicamentoEntity>,
+    deltaTamaño: Int,
+    onLeer: (MedicamentoEntity) -> Unit
+) {
+    if (historial.isEmpty()) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            TextoSerif("Aún no tienes historial guardado", TextoVerde, 16 + deltaTamaño, FontWeight.Bold)
+        }
+    } else {
+        LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            items(historial) { med ->
+                TarjetaVerde(Modifier.fillMaxWidth(), onClick = { onLeer(med) }) {
+                    Column {
+                        TextoSerif("${med.nombre} ${med.dosis}", size = 16 + deltaTamaño, peso = FontWeight.Bold)
+                        TextoSerif(med.descripcion, size = 13 + deltaTamaño)
+                        TextoSerif("Guardado: ${med.fecha}", size = 11 + deltaTamaño, color = Amarillo.copy(alpha = 0.8f))
+                    }
+                }
+            }
+        }
+    }
+}
 @Composable
 fun PantallaAjustes(
     velocidad: Float,
