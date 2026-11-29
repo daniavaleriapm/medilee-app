@@ -39,6 +39,7 @@ fun AnalisisScreen(
     rutaFoto: String,
     onResultado: (Medicamento) -> Unit,
     onVolverACamara: () -> Unit,
+    onMensaje: (String) -> Unit,
     viewModel: AnalisisViewModel = viewModel(
         factory = AnalisisViewModel.fabrica(
             (LocalContext.current.applicationContext as MediLeeApplication)
@@ -55,6 +56,11 @@ fun AnalisisScreen(
             onResultado(medicamento)
             viewModel.onResultadoEntregado()
         }
+    }
+
+    // Lee el error en voz alta cuando aparece
+    LaunchedEffect(estado.tipoError) {
+        estado.tipoError?.let { onMensaje(mensajeDeError(it)) }
     }
 
     Column(

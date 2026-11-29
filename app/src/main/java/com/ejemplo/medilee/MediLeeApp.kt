@@ -17,6 +17,8 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
@@ -71,6 +73,23 @@ fun MediLeeApp() {
     val ttsManager = remember { TTSManager(context) }
     val scope = rememberCoroutineScope()
 
+    // Avisos: se muestran en pantalla (Snackbar) y se leen en voz alta
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    fun avisar(texto: String) {
+        ttsManager.speak(texto)
+        scope.launch { snackbarHostState.showSnackbar(texto) }
+    }
+
+    // Frase que se lee al elegir una opción del menú
+    fun frase(p: Pantalla): String = when (p) {
+        Pantalla.Inicio -> if (idiomaEspanol) "Seleccionaste volver a inicio" else "You selected home"
+        Pantalla.Historial -> if (idiomaEspanol) "Seleccionaste historial" else "You selected history"
+        Pantalla.Ajustes -> if (idiomaEspanol) "Seleccionaste ajustes" else "You selected settings"
+        Pantalla.Camara -> if (idiomaEspanol) "Seleccionaste tomar imagen" else "You selected take picture"
+        else -> ""
+    }
+
     // Actualizar configuración en TTSManager
     LaunchedEffect(velocidadLectura, idiomaEspanol) {
         ttsManager.setSpeechRate(velocidadLectura)
@@ -90,11 +109,13 @@ fun MediLeeApp() {
 
     Scaffold(
         containerColor = VerdeMenta,
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         bottomBar = {
             BarraInferior(
                 actual = pantalla,
                 onIr = { nuevaPantalla ->
                     ttsManager.stop()
+                    ttsManager.speak(frase(nuevaPantalla))
                     pantalla = nuevaPantalla
                 }
             )
@@ -123,7 +144,10 @@ fun MediLeeApp() {
                     Pantalla.Inicio -> PantallaInicio(
                         historial = historialList,
                         deltaTamaño = multiplicadorTexto,
-                        onCamara = { pantalla = Pantalla.Camara },
+                        onCamara = {
+                            ttsManager.speak(frase(Pantalla.Camara))
+                            pantalla = Pantalla.Camara
+                        },
                         onLeerUltimo = {
                             val ultimo = historialList.firstOrNull()
                             val texto = if (ultimo != null) {
@@ -138,7 +162,10 @@ fun MediLeeApp() {
                     )
                     Pantalla.Historial -> PantallaHistorial(
                         historial = historialList,
-                        deltaTamaño = multiplicadorTexto
+                        deltaTamaño = multiplicadorTexto,
+                        onLeer = { med ->
+                            ttsManager.speak("${med.nombre} ${med.dosis}. ${med.descripcion}")
+                        }
                     )
                     Pantalla.Ajustes -> PantallaAjustes(
                         velocidad = velocidadLectura,
@@ -155,6 +182,10 @@ fun MediLeeApp() {
                     Pantalla.Camara -> CamaraScreen(
                         onFotoCapturada = { ruta ->
                             rutaFoto = ruta
+                            ttsManager.speak(
+                                if (idiomaEspanol) "Foto tomada. Analizando el medicamento"
+                                else "Photo taken. Analyzing the medication"
+                            )
                             pantalla = Pantalla.Analizando
                         }
                     )
@@ -164,7 +195,8 @@ fun MediLeeApp() {
                             AnalisisScreen(
                                 rutaFoto = ruta,
                                 onResultado = { medicamentoDetectado = it; pantalla = Pantalla.Resultado },
-                                onVolverACamara = { pantalla = Pantalla.Camara }
+                                onVolverACamara = { pantalla = Pantalla.Camara },
+                                onMensaje = { ttsManager.speak(it) }
                             )
                         }
                     }
@@ -191,16 +223,27 @@ fun MediLeeApp() {
                                 onGuardar = {
                                     ttsManager.stop()
                                     scope.launch {
-                                        val fechaActual = SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault()).format(Date())
-                                        medicamentoDao.insertarMedicamento(
-                                            MedicamentoEntity(
-                                                nombre = nombreMed,
-                                                dosis = dosisMed,
-                                                descripcion = descMed,
-                                                fecha = fechaActual
+                                        try {
+                                            val fechaActual = SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault()).format(Date())
+                                            medicamentoDao.insertarMedicamento(
+                                                MedicamentoEntity(
+                                                    nombre = nombreMed,
+                                                    dosis = dosisMed,
+                                                    descripcion = descMed,
+                                                    fecha = fechaActual
+                                                )
                                             )
-                                        )
-                                        pantalla = Pantalla.Historial
+                                            avisar(
+                                                if (idiomaEspanol) "Medicamento guardado con éxito"
+                                                else "Medication saved successfully"
+                                            )
+                                            pantalla = Pantalla.Historial
+                                        } catch (e: Exception) {
+                                            avisar(
+                                                if (idiomaEspanol) "No se pudo guardar el medicamento"
+                                                else "Could not save the medication"
+                                            )
+                                        }
                                     }
                                 },
                                 onRepetir = {
@@ -342,7 +385,11 @@ fun PantallaInicio(
 }
 
 @Composable
-fun PantallaHistorial(historial: List<MedicamentoEntity>, deltaTamaño: Int) {
+fun PantallaHistorial(
+    historial: List<MedicamentoEntity>,
+    deltaTamaño: Int,
+    onLeer: (MedicamentoEntity) -> Unit
+) {
     if (historial.isEmpty()) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             TextoSerif("Aún no tienes historial guardado", TextoVerde, 16 + deltaTamaño, FontWeight.Bold)
@@ -350,7 +397,7 @@ fun PantallaHistorial(historial: List<MedicamentoEntity>, deltaTamaño: Int) {
     } else {
         LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             items(historial) { med ->
-                TarjetaVerde(Modifier.fillMaxWidth()) {
+                TarjetaVerde(Modifier.fillMaxWidth(), onClick = { onLeer(med) }) {
                     Column {
                         TextoSerif("${med.nombre} ${med.dosis}", size = 16 + deltaTamaño, peso = FontWeight.Bold)
                         TextoSerif(med.descripcion, size = 13 + deltaTamaño)
