@@ -242,6 +242,7 @@ fun MediLeeApp() {
                     }
                     Pantalla.Inicio -> PantallaInicio(
                         historial = historialList,
+                        esEspanol = idiomaEspanol,
                         deltaTamaño = multiplicadorTexto,
                         onCamara = {
                             ttsManager.speak(frase(Pantalla.Camara))
@@ -308,24 +309,28 @@ fun MediLeeApp() {
                     Pantalla.Resultado -> {
                         val medicamento = medicamentoDetectado
                         if (medicamento == null) {
-                            // No hay datos que mostrar: volver al inicio
                             LaunchedEffect(Unit) { pantalla = Pantalla.Inicio }
                         } else {
                             val nombreMed = medicamento.nombre.uppercase()
                             val dosisMed = medicamento.dosis.orEmpty()
-                            val descMed = DescripcionMedicamento.para(medicamento.nombre, idiomaEspanol)
-                            val textoLectura = "$nombreMed $dosisMed. $descMed"
+                            var descMed by remember(medicamento, idiomaEspanol) { mutableStateOf<String?>(null) }
 
-                            LaunchedEffect(medicamento) {
-                                ttsManager.speak(textoLectura)
+                            LaunchedEffect(medicamento, idiomaEspanol) {
+                                val descripcion = DescripcionMedicamento.para(medicamento.nombre, idiomaEspanol)
+                                descMed = descripcion
+                                ttsManager.speak("$nombreMed $dosisMed. $descripcion")
                             }
+
+                            val descripcionVisible = descMed
+                                ?: if (idiomaEspanol) "Buscando descripción..." else "Searching description..."
 
                             PantallaResultado(
                                 nombre = nombreMed,
                                 dosis = dosisMed,
-                                descripcion = descMed,
+                                descripcion = descripcionVisible,
                                 deltaTamaño = multiplicadorTexto,
                                 onGuardar = {
+                                    val descripcionFinal = descMed ?: return@PantallaResultado
                                     ttsManager.stop()
                                     scope.launch {
                                         try {
@@ -334,7 +339,7 @@ fun MediLeeApp() {
                                                 MedicamentoEntity(
                                                     nombre = nombreMed,
                                                     dosis = dosisMed,
-                                                    descripcion = descMed,
+                                                    descripcion = descripcionFinal,
                                                     fecha = fechaActual,
                                                     userId = uid ?: ""
                                                 )
@@ -353,7 +358,7 @@ fun MediLeeApp() {
                                     }
                                 },
                                 onRepetir = {
-                                    ttsManager.speak(textoLectura)
+                                    descMed?.let { ttsManager.speak("$nombreMed $dosisMed. $it") }
                                 }
                             )
                         }
@@ -451,65 +456,105 @@ fun ItemBarra(icono: ImageVector, seleccionado: Boolean, onClick: () -> Unit) {
 
 // ---------- Pantallas ----------
 @Composable
+@Composable
 fun PantallaInicio(
     historial: List<MedicamentoEntity>,
+    esEspanol: Boolean,
     deltaTamaño: Int,
     onCamara: () -> Unit,
     onLeerUltimo: () -> Unit
 ) {
-    Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(
+        modifier = Modifier.fillMaxSize(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        // Tarjeta principal de cámara (se adapta al alto sin dejar huecos vacíos)
         TarjetaVerde(
-            modifier = Modifier.fillMaxWidth().height(260.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f),
             onClick = onCamara
         ) {
-            Icon(
-                Icons.Filled.CameraAlt, contentDescription = "Abrir cámara",
-                tint = Color.White, modifier = Modifier.size(90.dp).align(Alignment.Center)
-            )
+            Column(
+                modifier = Modifier.align(Alignment.Center),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Icon(
+                    Icons.Filled.CameraAlt,
+                    contentDescription = if (esEspanol) "Abrir cámara" else "Open camera",
+                    tint = Color.White,
+                    modifier = Modifier.size(84.dp)
+                )
+                Spacer(Modifier.height(10.dp))
+                TextoSerif(
+                    texto = if (esEspanol) "Escanear medicamento" else "Scan medication",
+                    color = Color.White,
+                    size = 20 + deltaTamaño,
+                    peso = FontWeight.Bold,
+                    align = TextAlign.Center
+                )
+                Spacer(Modifier.height(4.dp))
+                TextoSerif(
+                    texto = if (esEspanol) "Toca aquí para tomar una foto" else "Tap here to take a photo",
+                    color = Amarillo,
+                    size = 13 + deltaTamaño,
+                    align = TextAlign.Center
+                )
+            }
         }
-        Spacer(Modifier.height(12.dp))
 
+        // Tarjeta de recientes
         TarjetaAmarilla(Modifier.fillMaxWidth()) {
-            TextoSerif("Medicamentos recientes:", TextoVerde, 14 + deltaTamaño, FontWeight.Bold)
+            TextoSerif(
+                texto = if (esEspanol) "Medicamentos recientes:" else "Recent medications:",
+                color = TextoVerde,
+                size = 15 + deltaTamaño,
+                peso = FontWeight.Bold
+            )
+            Spacer(Modifier.height(4.dp))
             if (historial.isEmpty()) {
-                TextoSerif("• No hay medicamentos escaneados", TextoVerde, 13 + deltaTamaño)
+                TextoSerif(
+                    texto = if (esEspanol) "• No hay medicamentos escaneados" else "• No scanned medications yet",
+                    color = TextoVerde,
+                    size = 13 + deltaTamaño
+                )
             } else {
-                historial.take(2).forEach { item ->
-                    TextoSerif("• ${item.nombre} ${item.dosis} (${item.fecha})", TextoVerde, 13 + deltaTamaño)
+                historial.take(3).forEach { item ->
+                    TextoSerif(
+                        texto = "• ${item.nombre} ${item.dosis} (${item.fecha})",
+                        color = TextoVerde,
+                        size = 13 + deltaTamaño
+                    )
                 }
             }
         }
 
-        Spacer(Modifier.weight(1f))
-        Icon(
-            Icons.Filled.Mic, contentDescription = "Leer último medicamento",
-            tint = Color(0xFF666666),
-            modifier = Modifier.clickable { onLeerUltimo() }.padding(8.dp).size(56.dp)
-        )
-        Spacer(Modifier.height(16.dp))
-    }
-}
-
-@Composable
-fun PantallaHistorial(
-    historial: List<MedicamentoEntity>,
-    deltaTamaño: Int,
-    onLeer: (MedicamentoEntity) -> Unit
-) {
-    if (historial.isEmpty()) {
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            TextoSerif("Aún no tienes historial guardado", TextoVerde, 16 + deltaTamaño, FontWeight.Bold)
-        }
-    } else {
-        LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            items(historial) { med ->
-                TarjetaVerde(Modifier.fillMaxWidth(), onClick = { onLeer(med) }) {
-                    Column {
-                        TextoSerif("${med.nombre} ${med.dosis}", size = 16 + deltaTamaño, peso = FontWeight.Bold)
-                        TextoSerif(med.descripcion, size = 13 + deltaTamaño)
-                        TextoSerif("Guardado: ${med.fecha}", size = 11 + deltaTamaño, color = Amarillo.copy(alpha = 0.8f))
-                    }
-                }
+        // Botón grande para escuchar el último medicamento
+        TarjetaVerde(
+            modifier = Modifier.fillMaxWidth(),
+            onClick = onLeerUltimo
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center
+            ) {
+                Icon(
+                    Icons.Filled.Mic,
+                    contentDescription = if (esEspanol) "Leer último medicamento" else "Read last medication",
+                    tint = Color.White,
+                    modifier = Modifier.size(28.dp)
+                )
+                Spacer(Modifier.width(10.dp))
+                TextoSerif(
+                    texto = if (esEspanol) "Escuchar último medicamento" else "Listen to last medication",
+                    color = Color.White,
+                    size = 15 + deltaTamaño,
+                    peso = FontWeight.Bold
+                )
             }
         }
     }
